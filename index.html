@@ -161,9 +161,10 @@
       }
     }
 
+    // 1. التعديل الأول: تغيير order=id.desc إلى order=id.asc ليكون رقم 1 في الأعلى
     async function loadBatches() {
       try {
-        const res = await fetch(`${API_URL}?select=*&order=id.desc`, {
+        const res = await fetch(`${API_URL}?select=*&order=id.asc`, {
           method: 'GET',
           headers: API_HEADERS
         });
@@ -205,9 +206,27 @@
         </tr>
       `).join('');
     }
+
+    // دالة لحساب رقم الوجبة التالي (من 1 إلى 15 ثم يعود إلى 1)
+    function getNextBatchNumber() {
+      if (allBatches.length === 0) return 1;
+      
+      // جلب آخر وجبة مسجلة في الأسفل
+      const lastBatch = allBatches[allBatches.length - 1];
+      const lastNum = parseInt(lastBatch.batch_number, 10);
+
+      // إذا لم يكن رقماً صالحاً نبدأ من 1
+      if (isNaN(lastNum)) return 1;
+
+      // إذا وصل إلى 15 يعود إلى 1، وإلا يزيد بمقدار 1
+      return lastNum >= 15 ? 1 : lastNum + 1;
+    }
+
+    // 2. التعديل الثاني: تعبئة رقم الوجبة تلقائياً عند الضغط على زر الإضافة
     document.getElementById('addBtn').addEventListener('click', () => {
       batchForm.reset();
       document.getElementById('editId').value = '';
+      document.getElementById('batchNumber').value = getNextBatchNumber();
       modalTitle.textContent = 'زیادکردنی ژەمێکی نوێ';
       batchModal.showModal();
     });
