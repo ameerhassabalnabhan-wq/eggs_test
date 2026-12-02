@@ -206,11 +206,12 @@
     }
 
     function renderTable() {
-      const archivedBatches = allBatches.filter(b => b.output_date && b.output_date.trim() !== '');
-      const transferredBatches = allBatches.filter(b => (!b.output_date || b.output_date.trim() === '') && (b.transfer_date && b.transfer_date.trim() !== ''));
-      const incubatorBatches = allBatches.filter(b => (!b.output_date || b.output_date.trim() === '') && (!b.transfer_date || b.transfer_date.trim() === ''));
+      const archivedBatches = allBatches.filter(b => b.notes && b.notes.includes('[ARCHIVED]'));
+      const activeBatches = allBatches.filter(b => !b.notes || !b.notes.includes('[ARCHIVED]'));
+      const incubatorBatches = activeBatches.filter(b => !b.notes || !b.notes.includes('[TRANSFERRED]'));
+      const transferredBatches = activeBatches.filter(b => b.notes && b.notes.includes('[TRANSFERRED]'));
 
-      batchCountEl.textContent = incubatorBatches.length + transferredBatches.length;
+      batchCountEl.textContent = activeBatches.length;
       transferredCountEl.textContent = transferredBatches.length;
       incubatorTabCountEl.textContent = incubatorBatches.length;
       transferredTabCountEl.textContent = transferredBatches.length;
@@ -224,62 +225,74 @@
         const emptyMessages = {
           incubator: 'هیچ ژەمێک لە ناو مفقس نییە.',
           transferred: 'هیچ ژەمێکی گواستراوە نییە.',
-          archive: 'هیچ ژەمێکی تەواوبوو لە تۆمارەکاندا نییە.'
+          archive: 'هیچ ژەمێکی تەواوبوو لە ئەرشیفدا نییە.'
         };
         tableBody.innerHTML = `<tr><td colspan="7" class="empty">${emptyMessages[currentTab]}</td></tr>`;
         return;
       }
 
-      tableBody.innerHTML = listToShow.map(row => `
+      tableBody.innerHTML = listToShow.map(row => {
+        const cleanNotes = (row.notes || '').replace('[ARCHIVED]', '').replace('[TRANSFERRED]', '').trim();
+        return `
         <tr>
           <td>${row.batch_number || '-'}</td>
           <td>${row.input_date || '-'}</td>
           <td>${row.transfer_date || '-'}</td>
           <td>${row.cartons ?? 0}</td>
           <td>${row.output_date || '-'}</td>
-          <td class="note-cell">${row.notes || '-'}</td>
+          <td class="note-cell">${cleanNotes || '-'}</td>
           <td class="actions">
-            ${currentTab === 'incubator' ? `<button type="button" class="mini" style="background:#e0ecff;color:#0044cc" onclick="transferBatch(${row.id})">گواستنەوە ➔</button>` : ''}
-            ${currentTab !== 'archive' ? `<button type="button" class="mini" style="background:#d9f7e6;color:#116636" onclick="finishBatch(${row.id})">تەواوبوو ✓</button>` : ''}
+            ${currentTab === 'incubator' ? `<button type="button" class="mini" style="background:#e0ecff;color:#0044cc" onclick="moveBatchStatus(${row.id}, 'TRANSFERRED')">گواستنەوە ➔</button>` : ''}
+            ${currentTab !== 'archive' ? `<button type="button" class="mini" style="background:#d9f7e6;color:#116636" onclick="moveBatchStatus(${row.id}, 'ARCHIVED')">تەواوبوو ✓</button>` : ''}
+            ${currentTab === 'archive' ? `<button type="button" class="mini" style="background:#fff3cd;color:#856404" onclick="restoreBatch(${row.id})">گەڕاندنەوە ↺</button>` : ''}
             <button type="button" class="mini edit" onclick="openEdit(${row.id})">دەستکاری</button>
             <button type="button" class="mini delete" onclick="deleteBatch(${row.id})">سڕینەوە</button>
           </td>
         </tr>
-      `).join('');
+      `}).join('');
     }
-    window.transferBatch = async function(id) {
-      if (!confirm('ئایا دەتەوێت ئەم ژەمە بگوازیتەوە بۆ بەشی گواستراوەکان؟')) return;
-      const today = new Date().toISOString().split('T')[0];
+    window.moveBatchStatus = async function(id, status) {
+      const msg = status === 'ARCHIVED'
+        ? 'ئایا ئەم ژەمە تەواو بووە و دەتەوێت بیخەیتە ناو ئەرشیفەوە؟'
+        : 'ئایا دەتەوێت ئەم ژەمە بگوازیتەوە بۆ بەشی گواستراوەکان؟';
+      if (!confirm(msg)) return;
+
+      const item = allBatches.find(b => b.id === id);
+      let currentNotes = (item.notes || '').replace('[TRANSFERRED]', '').replace('[ARCHIVED]', '').trim();
+      const updatedNotes = `${currentNotes} [${status}]`.trim();
+
       try {
         const res = await fetch(`${API_URL}?id=eq.${id}`, {
           method: 'PATCH',
           headers: API_HEADERS,
-          body: JSON.stringify({ transfer_date: today })
+          body: JSON.stringify({ notes: updatedNotes })
         });
         if (!res.ok) throw new Error('Update failed');
-        showToast('ژەمەکە گواسترایەوە بۆ بەشی گواستراوەکان');
+        showToast(status === 'ARCHIVED' ? 'ژەمەکە خرایە ناو ئەرشیفەوە' : 'ژەمەکە گواسترایەوە');
         loadBatches();
       } catch (err) {
         console.error(err);
-        showToast('هەڵەیەک ڕوویدا لە کاتی گواستنەوە');
+        showToast('هەڵەیەک ڕوویدا');
       }
     };
 
-    window.finishBatch = async function(id) {
-      if (!confirm('ئایا ئەم ژەمە تەواو بووە و دەتەوێت بیگوازیتەوە بۆ تۆمارەکان؟')) return;
-      const today = new Date().toISOString().split('T')[0];
+    window.restoreBatch = async function(id) {
+      if (!confirm('دەتەوێت ئەم ژەمە بگەڕێنیتەوە بۆ ناو مفقس؟')) return;
+      const item = allBatches.find(b => b.id === id);
+      const cleanNotes = (item.notes || '').replace('[ARCHIVED]', '').replace('[TRANSFERRED]', '').trim();
+
       try {
         const res = await fetch(`${API_URL}?id=eq.${id}`, {
           method: 'PATCH',
           headers: API_HEADERS,
-          body: JSON.stringify({ output_date: today })
+          body: JSON.stringify({ notes: cleanNotes || null })
         });
-        if (!res.ok) throw new Error('Update failed');
-        showToast('ژەمەکە گواسترایەوە بۆ تۆماری ژەمە تەواوبووەکان');
+        if (!res.ok) throw new Error('Restore failed');
+        showToast('ژەمەکە گەڕێندرایەوە');
         loadBatches();
       } catch (err) {
         console.error(err);
-        showToast('هەڵەیەک ڕوویدا لە کاتی گواستنەوە');
+        showToast('هەڵەیەک ڕوویدا');
       }
     };
 
@@ -311,7 +324,7 @@
       document.getElementById('transferDate').value = item.transfer_date || '';
       document.getElementById('cartons').value = item.cartons ?? 0;
       document.getElementById('outputDate').value = item.output_date || '';
-      document.getElementById('notes').value = item.notes || '';
+      document.getElementById('notes').value = (item.notes || '').replace('[ARCHIVED]', '').replace('[TRANSFERRED]', '').trim();
       modalTitle.textContent = 'دەستکاریکردنی زانیاری ژەم';
       batchModal.showModal();
     };
@@ -335,13 +348,23 @@
     batchForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = document.getElementById('editId').value;
+      let notesVal = document.getElementById('notes').value.trim();
+
+      if (id) {
+        const oldItem = allBatches.find(b => String(b.id) === String(id));
+        if (oldItem && oldItem.notes) {
+          if (oldItem.notes.includes('[TRANSFERRED]')) notesVal = `${notesVal} [TRANSFERRED]`.trim();
+          if (oldItem.notes.includes('[ARCHIVED]')) notesVal = `${notesVal} [ARCHIVED]`.trim();
+        }
+      }
+
       const payload = {
         batch_number: document.getElementById('batchNumber').value.trim(),
         input_date: document.getElementById('inputDate').value,
         transfer_date: document.getElementById('transferDate').value || null,
         cartons: parseInt(document.getElementById('cartons').value, 10) || 0,
         output_date: document.getElementById('outputDate').value || null,
-        notes: document.getElementById('notes').value.trim() || null
+        notes: notesVal || null
       };
 
       try {
