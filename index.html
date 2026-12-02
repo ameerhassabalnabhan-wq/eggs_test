@@ -162,25 +162,26 @@
     }
 
     // 1. التعديل الأول: تغيير order=id.desc إلى order=id.asc ليكون رقم 1 في الأعلى
-    async function loadBatches() {
-      try {
-        const res = await fetch(`${API_URL}?select=*&order=id.asc`, {
-          method: 'GET',
-          headers: API_HEADERS
-        });
+async function loadBatches() {
+  try {
+    const res = await fetch(`${API_URL}?select=*&order=id.asc`, {
+      method: 'GET',
+      headers: API_HEADERS
+    });
 
-        if (!res.ok) throw new Error('Fetch failed');
+    if (!res.ok) throw new Error('Fetch failed');
 
-        const data = await res.json();
-        setStatus(true);
-        allBatches = data || new Array();
-        renderTable();
-      } catch (err) {
-        console.error(err);
-        setStatus(false);
-        showToast('هەڵە لە هێنانی داتاکان ڕوویدا');
-      }
-    }
+    const data = await res.json();
+    setStatus(true);
+    allBatches = data || [];
+    renderTable();
+  } catch (err) {
+    console.error(err);
+    setStatus(false);
+    showToast('هەڵە لە هێنانی داتاکان ڕوویدا');
+  }
+}
+
 
     function renderTable() {
       batchCountEl.textContent = allBatches.length;
